@@ -156,6 +156,18 @@ export function detect(report: CreditReport, txns: Transaction[]): { findings: F
     }
 
     for (const rec of a.history.filter((h) => h.dpd > 0).sort((x, y) => x.month.localeCompare(y.month))) {
+      if (a.ownership === "guarantor" || a.ownership === "authorised-user") {
+        checked.push({
+          key: `late:${a.id}:${rec.month}`,
+          label: `${accountLabel(a)}: ${rec.dpd} days late in ${showMonth(rec.month)}`,
+          verdict: "cannot-check",
+          reason:
+            a.ownership === "guarantor"
+              ? "You are the guarantor, so the borrower makes these payments and your statement cannot prove them. Ask the borrower for their bank statement."
+              : "You are an add-on user. The main cardholder's payments decide this, so ask them for their statement.",
+        });
+        continue;
+      }
       const r = checkLateFlag(a, rec, report, payments, coverage);
       if ("finding" in r) findings.push(r.finding);
       else checked.push(r.checked);

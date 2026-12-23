@@ -82,12 +82,12 @@ describe("other checks", () => {
     expect(detect(report(clean, { ...clean, id: "b" }), []).findings.map((f) => f.kind)).toEqual(["duplicate"]);
     expect(detect(report({ ...loan, notMine: true }), []).findings.map((f) => f.kind)).toEqual(["not-mine"]);
   });
-  it("gives the sample two errors and one late flag that may be correct, on any date", () => {
+  it("gives the sample two errors, one late flag that may be correct and one it cannot check, on any date", () => {
     for (let i = 0; i < 400; i++) {
       const s = sample(addDays("2026-01-01", i));
-      const r = detect(s.report, s.transactions);
+      const r = detect(s.report!, s.transactions!);
       expect(r.findings.map((f) => [f.kind, f.confidence])).toEqual([["late-but-paid", "high"], ["closed-but-active", "high"]]);
-      expect(r.checked.map((c) => c.verdict)).toEqual(["may-be-correct"]);
+      expect(r.checked.map((c) => c.verdict)).toEqual(["may-be-correct", "cannot-check"]);
     }
   });
 });

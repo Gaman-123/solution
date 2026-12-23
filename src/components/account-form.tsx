@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import type { Account, AccountStatus } from "@/lib/types";
+import type { Account, AccountStatus, Ownership } from "@/lib/types";
 import { Field } from "./ui";
 
 const TYPES = ["Home loan", "Personal loan", "Education loan", "Auto loan", "Two-wheeler loan", "Gold loan", "Consumer loan", "Credit card"];
@@ -22,6 +22,7 @@ export function AccountForm({
     type: a?.type ?? "",
     last4: a?.last4 ?? "",
     status: a?.status ?? ("active" as AccountStatus),
+    ownership: a?.ownership ?? ("individual" as Ownership),
     openedOn: a?.openedOn ?? "",
     balance: String(a?.balance ?? ""),
     sanctioned: String(a?.sanctioned ?? ""),
@@ -53,6 +54,7 @@ export function AccountForm({
       type: f.type.trim(),
       last4: f.last4.trim(),
       status: f.status,
+      ownership: f.ownership === "individual" ? undefined : f.ownership,
       openedOn: f.openedOn || undefined,
       balance: num(f.balance) ?? 0,
       sanctioned: num(f.sanctioned),
@@ -84,6 +86,15 @@ export function AccountForm({
             <option value="closed">Closed</option>
             <option value="settled">Settled</option>
             <option value="written-off">Written off</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="ownership">Whose loan</label>
+          <select id="ownership" value={f.ownership} onChange={(e) => setF({ ...f, ownership: e.target.value as Ownership })}>
+            <option value="individual">Mine alone</option>
+            <option value="joint">Joint, with someone else</option>
+            <option value="guarantor">I am the guarantor</option>
+            <option value="authorised-user">Add-on card user</option>
           </select>
         </div>
         <Field label="Opened on" type="date" max={today} {...bind("openedOn")} />

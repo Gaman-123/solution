@@ -8,8 +8,9 @@ import { DayTrack, download, Empty, Field } from "@/components/ui";
 import { calendarFile, deadline, type DeadlineView } from "@/lib/deadline";
 import { plural, rupees, showDate } from "@/lib/format";
 import { draft } from "@/lib/letters";
+import { readReply } from "@/lib/replies";
 import { DISPUTE_RULES as R, OMBUDSMAN_RULES as O } from "@/lib/rules";
-import type { Dispute, DraftKind } from "@/lib/types";
+import type { Dispute, DisputeEvent, DraftKind, ReplyKind } from "@/lib/types";
 
 const LETTERS: Record<DraftKind, string> = {
   bureau: "To the bureau",
@@ -41,8 +42,10 @@ export default function DisputePage() {
       <h1>{d.finding.title}</h1>
       <p className="lead">{d.finding.accountLabel}</p>
 
-      {v ? <Tracker d={d} v={v} today={today} set={set} /> : <FileForm today={today} set={set} />}
+      {v ? <Tracker d={d} v={v} today={today} set={set} /> : <FileForm d={d} today={today} set={set} />}
       {v && (!d.resolvedOn || (v.delayDays > 0 && !d.compensationReceived)) && <Ombudsman v={v} />}
+      <Contacts d={d} />
+      <Timeline d={d} today={today} set={set} />
       <Letters d={d} today={today} set={set} />
 
       <section>
@@ -68,7 +71,7 @@ export default function DisputePage() {
   );
 }
 
-function FileForm({ today, set }: { today: string; set: SetDispute }) {
+function FileForm({ d, today, set }: { d: Dispute; today: string; set: SetDispute }) {
   const [date, setDate] = useState(today);
   const [reference, setReference] = useState("");
   return (
@@ -82,7 +85,12 @@ function FileForm({ today, set }: { today: string; set: SetDispute }) {
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (date && date <= today) set({ filedOn: date, reference: reference.trim() });
+          if (date && date <= today)
+            set({
+              filedOn: date,
+              reference: reference.trim(),
+              events: [...(d.events ?? []), { id: crypto.randomUUID(), on: date, kind: "filed", text: `Filed with the bureau${reference.trim() ? `, reference ${reference.trim()}` : ""}.` }],
+            });
         }}
       >
         <Field label="Filed on" type="date" required max={today} value={date} onChange={(e) => setDate(e.target.value)} />
@@ -228,6 +236,128 @@ function Letters({ d, today, set }: { d: Dispute; today: string; set: SetDispute
         <span role="status">{copied}</span>
       </div>
       {edited && <p className="muted">You edited this letter, so its dates and amounts no longer update on their own.</p>}
+    </section>
+  );
+}
+
+const REPLY: Record<ReplyKind, string> = {
+  resolved: "Says it was corrected",
+  rejected: "Refuses to correct",
+  "needs-documents": "Asks for documents",
+  acknowledged: "Only confirms receipt",
+  unclear: "Not clear",
+};
+const EVENT: Record<DisputeEvent["kind"], string> = {
+  filed: "Filed", reply: "Reply", evidence: "Evidence", note: "Note", resolved: "Resolved", escalated: "Escalated",
+};
+
+function Contacts({ d }: { d: Dispute }) {
+  const { lenders } = useStore();
+  const match = (name: string) => {
+    const n = name.toLowerCase();
+    return lenders.find((l) => l.name.toLowerCase() === n || l.aliases.some((a) => n.includes(a.toLowerCase())) || n.includes(l.name.toLowerCase()));
+  };
+  const lender = match(d.finding.lender);
+  const bureau = match(d.bureau);
+  const rbi = lenders.find((l) => l.kind === "regulator");
+  return (
+    <section>
+      <h2>Where to send it</h2>
+      <div className="two">
+        <div className="contact">
+          <strong>{d.finding.lender}</strong>
+          {lender?.grievanceEmail && <span>Grievance email: <a href={`mailto:${lender.grievanceEmail}`}>{lender.grievanceEmail}</a></span>}
+          {lender?.grievanceUrl && <a href={lender.grievanceUrl} target="_blank" rel="noreferrer">Complaint page</a>}
+          {lender?.nodalOfficer && <span className="muted">Principal Nodal Officer: {lender.nodalOfficer}</span>}
+          {!lender?.grievanceEmail && !lender?.grievanceUrl && (
+            <span className="muted">Use the grievance email on the lender&apos;s website or your loan statement. If they do not reply in 30 days, write to their Principal Nodal Officer.</span>
+          )}
+        </div>
+        <div className="contact">
+          <strong>{d.bureau}</strong>
+          {bureau?.grievanceUrl ? <a href={bureau.grievanceUrl} target="_blank" rel="noreferrer">Raise a dispute online</a> : <span className="muted">Raise a dispute from your account on the bureau&apos;s website.</span>}
+          {bureau?.notes && <span className="muted">{bureau.notes}</span>}
+        </div>
+        {rbi && (
+          <div className="contact">
+            <strong>{rbi.name}</strong>
+            {rbi.grievanceUrl && <a href={rbi.grievanceUrl} target="_blank" rel="noreferrer">{rbi.grievanceUrl.replace("https://", "")}</a>}
+            {rbi.notes && <span className="muted">{rbi.notes}</span>}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Timeline({ d, today, set }: { d: Dispute; today: string; set: SetDispute }) {
+  const [reply, setReply] = useState("");
+  const [note, setNote] = useState("");
+  const read = reply.trim().length > 20 ? readReply(reply) : null;
+  const events = [...(d.events ?? [])].sort((a, b) => a.on.localeCompare(b.on));
+  const add = (e: Omit<DisputeEvent, "id">, change: Partial<Dispute> = {}) =>
+    set({ ...change, events: [...(d.events ?? []), { ...e, id: crypto.randomUUID() }] });
+
+  return (
+    <section>
+      <h2>Case history</h2>
+      {events.length ? (
+        <ol className="timeline">
+          {events.map((e) => (
+            <li key={e.id}>
+              <small>{showDate(e.on)} · {EVENT[e.kind]}{e.replyKind ? ` · ${REPLY[e.replyKind]}` : ""}</small>
+              <p>{e.text}</p>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted">Nothing yet. Filing, replies and your notes will appear here.</p>
+      )}
+
+      <div className="two">
+        <div className="card">
+          <h3>Got a reply?</h3>
+          <p className="muted">Paste the email from the lender or bureau. We read it here, in your browser.</p>
+          <textarea rows={6} aria-label="Reply email" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Dear customer, with reference to your complaint…" />
+          {read && (
+            <div className="note" style={{ width: "100%" }} aria-live="polite">
+              <strong>{REPLY[read.kind]}.</strong> {read.nextStep}
+              {(read.date || read.reference) && (
+                <><br /><small>{read.date && `Dated ${showDate(read.date)}. `}{read.reference && `Reference ${read.reference}.`}</small></>
+              )}
+            </div>
+          )}
+          <button
+            className="btn small"
+            disabled={!read}
+            onClick={() => {
+              if (!read) return;
+              const on = read.date && read.date <= today && (!d.filedOn || read.date >= d.filedOn) ? read.date : today;
+              const change: Partial<Dispute> = {};
+              if (read.reference && !d.reference) change.reference = read.reference;
+              if (read.kind === "rejected" && d.filedOn) change.unsatisfiedReplyOn = on;
+              add({ on, kind: "reply", replyKind: read.kind, text: reply.trim().slice(0, 1500) }, change);
+              setReply("");
+            }}
+          >
+            Add to case history
+          </button>
+          {read?.kind === "rejected" && d.filedOn && <small>This also records it as a reply you disagree with, which opens the Ombudsman route.</small>}
+        </div>
+        <form
+          className="card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (note.trim()) add({ on: today, kind: "note", text: note.trim().slice(0, 2000) });
+            setNote("");
+          }}
+        >
+          <h3>Add a note</h3>
+          <p className="muted">For example, who you spoke to, or which documents you sent.</p>
+          <textarea rows={6} aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn quiet small" disabled={!note.trim()}>Save note</button>
+        </form>
+      </div>
     </section>
   );
 }

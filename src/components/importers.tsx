@@ -1,10 +1,27 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { diffReports } from "@/lib/changes";
 import { plural, showDate } from "@/lib/format";
 import { parseReportText } from "@/lib/report-text";
 import { parseStatement } from "@/lib/statement";
+import type { AppState, CreditReport } from "@/lib/types";
 import { EMPTY, useStore } from "./store";
+
+/** Tells the team whether an import worked. Never sends any of the file. */
+const logImport = (kind: "report_pdf" | "statement_csv", ok: boolean, message?: string) =>
+  void fetch("/api/log", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, ok, message }) }).catch(() => {});
+
+/** Adds a new report, keeping the old one's score and listing what changed. */
+export function withNewReport(s: AppState, report: CreditReport, today: string): AppState {
+  const base = s.isSample ? EMPTY : s;
+  const prev = base.report;
+  const changes = prev?.reviewed && prev.reportDate < report.reportDate ? diffReports(prev, report, today) : [];
+  const scores = [...(base.scores ?? [])];
+  if (prev?.score && !scores.some((p) => p.reportDate === prev.reportDate && p.bureau === prev.bureau))
+    scores.push({ reportDate: prev.reportDate, bureau: prev.bureau, score: prev.score });
+  return { ...base, report, dismissed: [], changes: [...changes, ...(base.changes ?? [])], scores };
+}
 
 const MAX_BYTES = 15 * 1024 * 1024;
 
@@ -50,11 +67,13 @@ export function ReportImport() {
       if (!text.trim()) throw new Error("This PDF is a scanned image, so there is no text to read. Add your accounts by hand instead.");
       const report = parseReportText(text, today);
       if (!state.isSample && state.report?.accounts.length && !window.confirm("Replace the report you have now? Your disputes will stay.")) return;
-      update((s) => ({ ...(s.isSample ? EMPTY : s), report, dismissed: [] }));
+      update((s) => withNewReport(s, report, today));
+      logImport("report_pdf", true, `${report.bureau}, ${plural(report.accounts.length, "account")}, ${plural(report.warnings.length, "warning")}`);
       setLocked(null);
       setPassword("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong while reading this file.");
+      logImport("report_pdf", false, e instanceof Error ? e.message : "unknown");
     } finally {
       setBusy(false);
     }
@@ -103,11 +122,13 @@ export function StatementImport() {
       if (file.size > MAX_BYTES) throw new Error("This file is larger than 15 MB.");
       const { transactions, skipped } = parseStatement(await file.text());
       update((s) => ({ ...(s.isSample ? EMPTY : s), transactions }));
+      logImport("statement_csv", true, `${plural(transactions.length, "transaction")}, ${skipped} skipped`);
       setMessage({
         bad: false,
         text: `Read ${plural(transactions.length, "transaction")}.${skipped ? ` Skipped ${plural(skipped, "row")} without a date and amount.` : ""}`,
       });
     } catch (e) {
+      logImport("statement_csv", false, e instanceof Error ? e.message : "unknown");
       setMessage({ bad: true, text: e instanceof Error ? e.message : "This file could not be read." });
     }
   }

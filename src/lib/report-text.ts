@@ -67,6 +67,11 @@ export function parseReportText(raw: string, today: ISODate): CreditReport {
       : /settled/.test(statusText) ? "settled"
       : closedOn || /closed/.test(statusText) ? "closed"
       : "active";
+    const own = field(block, "OWNERSHIP").toLowerCase();
+    const ownership = /guarant/.test(own) ? "guarantor" as const
+      : /joint/.test(own) ? "joint" as const
+      : /authori[sz]ed|add-?on/.test(own) ? "authorised-user" as const
+      : undefined;
     const at = block.search(/DAYS PAST DUE|PAYMENT HISTORY/i);
     const { history, problem } = parseHistory(at >= 0 ? block.slice(at) : "");
     if (problem) warnings.push(`${lender}, ${type}: ${problem}.`);
@@ -78,7 +83,7 @@ export function parseReportText(raw: string, today: ISODate): CreditReport {
     let id = stem;
     for (let n = 2; accounts.some((a) => a.id === id); n++) id = `${stem}-${n}`;
     accounts.push({
-      id, lender, type, last4, status, openedOn, history,
+      id, lender, type, last4, status, ownership, openedOn, history,
       balance: balance ?? 0,
       sanctioned: amount(field(block, "SANCTIONED AMOUNT", "SANCTIONED AMT", "SANCTIONED", "CREDIT LIMIT", "HIGH CREDIT")),
       emi: amount(field(block, "EMI AMOUNT", "EMI")) || undefined,

@@ -4,6 +4,8 @@ export type ISODate = string;
 export type Month = string;
 
 export type AccountStatus = "active" | "closed" | "settled" | "written-off";
+/** Whose loan it is. Joint and guarantor accounts appear on your report too. */
+export type Ownership = "individual" | "joint" | "guarantor" | "authorised-user";
 
 export interface PaymentRecord {
   month: Month;
@@ -17,6 +19,7 @@ export interface Account {
   type: string;
   last4: string;
   status: AccountStatus;
+  ownership?: Ownership;
   openedOn?: ISODate;
   balance: number;
   sanctioned?: number;
@@ -73,6 +76,16 @@ export interface CheckedFlag {
   reason: string;
 }
 
+export type ReplyKind = "resolved" | "rejected" | "needs-documents" | "acknowledged" | "unclear";
+
+export interface DisputeEvent {
+  id: string;
+  on: ISODate;
+  kind: "filed" | "reply" | "evidence" | "note" | "resolved" | "escalated";
+  text: string;
+  replyKind?: ReplyKind;
+}
+
 export type DraftKind = "bureau" | "lender" | "escalation" | "ombudsman";
 
 export interface Dispute {
@@ -87,6 +100,42 @@ export interface Dispute {
   resolvedOn?: ISODate;
   compensationReceived?: boolean;
   drafts: Partial<Record<DraftKind, string>>;
+  events?: DisputeEvent[];
+}
+
+export type Benchmark = "repo" | "mclr" | "fixed" | "other";
+
+export interface Loan {
+  id: string;
+  /** The report account this loan came from, if any. */
+  accountId?: string;
+  lender: string;
+  label: string;
+  outstanding: number;
+  ratePct: number;
+  /** When the current rate started. Used to check whether repo changes were passed on. */
+  rateSince: ISODate;
+  monthsLeft: number;
+  emi: number;
+  benchmark: Benchmark;
+  /** Repo-linked loans must reset at least every 3 months. */
+  resetMonths: number;
+}
+
+export interface ReportChange {
+  id: string;
+  foundOn: ISODate;
+  kind: "new-account" | "account-gone" | "new-late" | "status" | "score";
+  accountLabel?: string;
+  detail: string;
+  severity: "bad" | "good" | "info";
+  seen?: boolean;
+}
+
+export interface ScorePoint {
+  reportDate: ISODate;
+  bureau: string;
+  score: number;
 }
 
 export interface AppState {
@@ -96,4 +145,7 @@ export interface AppState {
   transactions: Transaction[];
   dismissed: string[];
   disputes: Dispute[];
+  loans?: Loan[];
+  changes?: ReportChange[];
+  scores?: ScorePoint[];
 }

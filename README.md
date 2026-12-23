@@ -2,7 +2,7 @@
 
 Find errors on a credit report, prepare the dispute, track the RBI deadline, and see what a lower loan rate is worth.
 
-This is the MVP described in [CREDITSHIELD_BLUEPRINT.md](CREDITSHIELD_BLUEPRINT.md). It is built with Next.js, React and TypeScript.
+Built with Next.js, React, TypeScript and PostgreSQL (Neon). The plan is in [PRODUCT_PLAN.md](PRODUCT_PLAN.md) and [CREDITSHIELD_BLUEPRINT.md](CREDITSHIELD_BLUEPRINT.md).
 
 ## Run it
 
@@ -15,42 +15,69 @@ npm run dev
 
 Open http://localhost:3000 and choose **Try with sample data**.
 
+With `DATABASE_URL` empty, the app runs its own PostgreSQL inside the app (PGlite) and keeps the data in `.data/`. Nothing else is needed to try sign-in, saving and the operations page.
+
+## Connect Neon
+
+1. Create a project at neon.tech.
+2. Run `npm run connect` and paste Neon's connection string when asked. It saves it in `.env.local` and creates the tables. (Or paste [db/schema.sql](db/schema.sql) into Neon's **SQL Editor**.) Both are safe to run again.
+3. Copy `.env.example` to `.env.local` (one is already there) and fill it in:
+
+| Setting | What to put |
+|---|---|
+| `DATABASE_URL` | Neon's **pooled** connection string, from Connect. It ends in `?sslmode=require` |
+| `CRON_SECRET` | Any long random text. One is already generated in `.env.local` |
+| `ADMIN_EMAILS` | Who can open `/admin` (now `sure@admin.com`). Separate several with commas. If empty, the first account created becomes the admin |
+| `GEMINI_API_KEY` | Optional. A key from aistudio.google.com/apikey turns on the "ask about my report" assistant with Gemini |
+| `ANTHROPIC_API_KEY` | Optional. Uses Claude for the assistant instead, if no Gemini key is set |
+
+4. Restart `npm run dev`. The footer says **Saved to your account** once you are signed in.
+
+On Vercel, add the same settings under Project Settings → Environment Variables. `vercel.json` runs the reminder job every day at 09:00 India time.
+
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the tests for the core rules |
+| `npm test` | Runs the tests (rules, features and database) |
 | `npm run typecheck` | Checks the types |
 | `npm run build` | Makes a production build |
 
 ## What it does
 
-1. **Import.** Reads a credit report PDF and a bank statement CSV, or takes accounts typed by hand.
-2. **Find errors.** Late flags on EMIs that were paid, closed accounts still shown as active, duplicate entries, and accounts the user does not recognise.
-3. **Dispute.** Drafts letters to the bureau, the lender and the Principal Nodal Officer, plus a summary for the RBI Ombudsman.
-4. **Track.** Counts the 21-day and 30-day limits, estimates compensation, and exports reminders to a calendar.
-5. **Save.** Compares keeping the same EMI with taking a lower one, after switching costs.
+| Area | Features |
+|---|---|
+| Report | PDF and CSV import, score history, changes since the last report, joint and guarantor accounts, interest rate worked out from the report |
+| Issues | Late flags on EMIs that were paid, closed accounts shown as active, duplicates, accounts the user does not recognise |
+| Disputes | Letters to the bureau, lender, Principal Nodal Officer and Ombudsman; 21-day and 30-day tracking; ₹100-a-day compensation; case history; reading a pasted reply; lender contacts |
+| Loans | Repo rate check (was a cut passed on?), comparison with users with a similar score, savings calculator, prepayment planner, letter asking for a lower rate |
+| Account | Sign-in, sync across devices, consents, data download, account deletion |
+| Operations (`/admin`) | Cases near the deadline, import failures, reminders, lender directory, repo rate history |
+| Assistant | Optional. Answers questions using a summary without names or account numbers. Needs the user's permission |
 
 ## Where things are
 
 | Path | Contents |
 |---|---|
-| `src/lib/rules.ts` | RBI limits and the repo rate, with sources. Update these here only |
-| `src/lib/detect.ts` | Error detection |
-| `src/lib/deadline.ts` | Dates, compensation and Ombudsman window |
-| `src/lib/loan.ts` | Savings calculations |
-| `src/lib/report-text.ts`, `statement.ts` | PDF text and CSV reading |
+| `db/schema.sql` | All 20 tables, with seed data |
+| `src/lib/rules.ts` | RBI limits, with sources |
+| `src/lib/detect.ts`, `changes.ts`, `rate.ts`, `replies.ts`, `alerts.ts` | Rules for errors, report changes, rates, replies and reminders |
+| `src/server` | Database, sign-in, saving and loading |
+| `src/app/api` | API routes |
 | `src/components`, `src/app` | Screens |
 
 ## Privacy
 
-There is no server-side storage. Files are read in the browser, and only the extracted details are saved, unencrypted, in that browser's local storage. Full account numbers, PAN and names from the PDF are not kept. Bank statement descriptions are kept, because they are the evidence. Do not use it on a shared computer.
+Files are read in the browser and never uploaded. Without an account, the extracted details stay in that browser. With an account, they are saved in your database. Full account numbers, PAN and names from the PDF are not kept. Passwords are hashed with scrypt, and only a hash of each session token is stored.
 
 ## Known limits
 
-- The PDF reader was tested on generated files that use common CIBIL-style labels, **not on a real bureau report**. The user must confirm every import.
-- Wrong balances and unknown enquiries are not checked yet.
-- Reminders work through the calendar file. The app cannot send alerts itself.
+- The PDF reader was tested on generated files, **not on a real bureau report**. The user must confirm every import.
+- Not tested yet against a real Neon database (only against the built-in PostgreSQL) or with a real Gemini or Anthropic key.
+- Email inboxes are not connected. Users paste replies instead.
+- Reminders are stored in the `notifications` table, but no email or SMS is sent yet. The app shows them, and the calendar export still works.
+- Data is not encrypted column by column. Neon encrypts the disk.
+- Sign-in uses email and password. There is no phone OTP.
+- The repo rate list is missing the decisions between June 2025 and December 2026, and the December 2026 rate is not yet checked against RBI. Add them on `/admin`.
+- Lender grievance contacts start empty. Add checked ones on `/admin`.
 - Working-day estimates skip weekends but not bank holidays.
-- The repo rate is updated by hand in `rules.ts`.
-- Data does not move between devices, and clearing browser data deletes it.
 
 Not legal or financial advice.
